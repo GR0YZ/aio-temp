@@ -1,0 +1,10 @@
+# build artifacts
+AIO-Temp.exe
+Newtonsoft.Json.dll
+
+# logs
+*.log
+
+# IDE
+.vs/
+*.user
