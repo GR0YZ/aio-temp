@@ -2,6 +2,10 @@
 AIO-Temp.exe
 Newtonsoft.Json.dll
 
+# installer build output
+installer/output/
+installer/assets/
+
 # logs
 *.log
 
