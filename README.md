@@ -8,7 +8,9 @@
 
 ## Скачать
 
-Готовая сборка — в разделе **Releases**: `AIO-Temp-1.0.0.zip` (2,5 МБ). Распаковать в постоянную папку и запустить `install.ps1` от администратора.
+Готовый установщик — в разделе **Releases**: **`AIO-Temp-1.0.0-setup.exe`** (4 МБ). Мастер сам создаст ярлыки, настроит автозапуск и добавит запись в «Приложения и возможности» — удаление штатное.
+
+Портативный вариант — `AIO-Temp-1.0.0.zip`: распаковать в постоянную папку и запустить `install.ps1` от администратора.
 
 В репозитории лежит только исходный код: собранный `AIO-Temp.exe`, `Newtonsoft.Json.dll` и папка `SDK\` в него не входят (см. `.gitignore` и `THIRD-PARTY.md`).
 
@@ -56,6 +58,16 @@
 
 ## Установка
 
+### Установщик (рекомендуется)
+
+1. Запусти `AIO-Temp-1.0.0-setup.exe` и прими лицензию.
+2. Оставь включённым «Запускать AIO-Temp при входе в Windows» — установщик создаст задачу планировщика **AIO-Temp** с наивысшими правами.
+3. Программа ставится в `C:\Program Files\AIO-Temp`, ярлык появляется в «Пуске», запись — в «Приложениях».
+
+Через несколько секунд в трее появится иконка с температурой, а на экране водянки — цифры, дата, время, загрузка и wattage.
+
+### Скриптом (портативно)
+
 1. Распакуй архив в постоянную папку, например `C:\Tools\AIO-Temp`. После установки папку лучше не перемещать (путь прописывается в задачу планировщика).
 2. Запусти PowerShell от администратора и выполни:
 
@@ -67,11 +79,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 Либо просто запусти `AIO-Temp.exe` двойным кликом — Windows покажет UAC.
 
-Через несколько секунд в трее появится иконка с температурой, а на экране водянки — цифры, дата, время, загрузка и wattage.
-
 ---
 
 ## Удаление
+
+Установщик: **«Параметры → Приложения → AIO-Temp → Удалить»**. Деинсталлятор остановит программу и helper, удалит задачу планировщика, ярлыки и файлы.
+
+Портативная версия:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
@@ -81,18 +95,21 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 
 ---
 
-## Что внутри архива
+## Что внутри
+
+Установленная папка (`C:\Program Files\AIO-Temp`):
 
 ```
-AIO-Temp.exe            собранная программа
+AIO-Temp.exe            программа (трей + HID)
 Newtonsoft.Json.dll     зависимость (MIT)
-app.ico, app.manifest   иконка и манифест (highestAvailable)
-install.ps1             установка: задача планировщика + запуск
-uninstall.ps1           удаление задачи
-build.ps1               пересборка из исходников
-src\AIO-Temp.cs         исходный код (один файл, ~660 строк)
-SDK\                    HWiNFO SDK: SystemInfos.exe + HWiNFO64.dll (только в zip-релизе, см. THIRD-PARTY.md)
+SDK\                    HWiNFO SDK: SystemInfos.exe + HWiNFO64.dll (см. THIRD-PARTY.md)
+tools\                  register-task.ps1 / unregister-task.ps1 для задачи планировщика
+LICENSE, THIRD-PARTY.md, README.md
 ```
+
+В zip-архиве дополнительно лежат `install.ps1`, `uninstall.ps1`, `build.ps1`, `app.ico`, `app.manifest` и `src\AIO-Temp.cs`.
+
+Скрипты установки/сборки (`install.ps1`, `uninstall.ps1`, `build.ps1`) и исходник `src\AIO-Temp.cs` также есть в репозитории.
 
 ---
 
@@ -129,6 +146,17 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 Нужен `csc.exe` из .NET Framework 4.8 (входит в Windows) и папка `SDK` с `SystemInfos.exe` + `HWiNFO64.dll`.
 
 Чтобы обновление температуры было чаще (ценой нагрузки), в `src\AIO-Temp.cs` найди `HelperRefreshMs` и поставь `2000` или `500` — это период опроса датчиков в миллисекундах.
+
+### Установщик
+
+Нужен [Inno Setup 6](https://jrsoftware.org/isinfo.php). Сначала собери бинарники (`build.ps1`), потом сгенерируй картинки мастера и скомпилируй установщик:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\installer\make-assets.ps1
+iscc .\installer\aio-temp.iss
+```
+
+Готовый `AIO-Temp-1.0.0-setup.exe` появится в `installer\output`. Скрипт `installer\aio-temp.iss` сам находит папку с `AIO-Temp.exe` и `SDK\` (корень проекта или `release-src`).
 
 ---
 
