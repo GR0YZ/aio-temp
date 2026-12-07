@@ -4,7 +4,7 @@
 ; ---------------------------------------------------------------------------
 
 #define AppName        "AIO-Temp"
-#define AppVersion     "1.0.0"
+#define AppVersion     "1.0.1"
 #define AppPublisher   "Groyz-soft"
 #define AppURL         "https://github.com/Groyz-soft/aio-temp"
 
