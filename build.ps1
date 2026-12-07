@@ -23,7 +23,7 @@ if (-not (Test-Path $src)) {
 $json = Join-Path $sdkBin 'Newtonsoft.Json.dll'
 Copy-Item $json (Join-Path $root 'Newtonsoft.Json.dll') -Force
 
-& $csc /nologo /target:winexe /optimize+ `
+& $csc /nologo /target:winexe /optimize+ /codepage:65001 `
     /win32icon:"$root\app.ico" `
     /win32manifest:"$root\app.manifest" `
     /out:"$root\AIO-Temp.exe" `
