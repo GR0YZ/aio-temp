@@ -15,8 +15,8 @@ using Newtonsoft.Json.Linq;
 [assembly: AssemblyDescription("Экран водяного охлаждения (HID VID_5131 / PID_2007) + температура CPU в трее")]
 [assembly: AssemblyProduct("AIO-Temp")]
 [assembly: AssemblyCopyright("MIT License")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 namespace AioTemp
 {
@@ -40,6 +40,9 @@ namespace AioTemp
                 {
                     return;
                 }
+                // Фоновая утилита не должна мешать играм и работе: пониженный приоритет.
+                // (Задача планировщика и так запускает с таким приоритетом — здесь это же для ручного запуска.)
+                try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new TrayApp());
@@ -147,6 +150,7 @@ namespace AioTemp
                     if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref guid, i, ref iface)) break;
                     int need = 0;
                     SetupDiGetDeviceInterfaceDetail(set, ref iface, IntPtr.Zero, 0, out need, IntPtr.Zero);
+                    if (need < 8) continue; // защита: запись cbSize в пустой буфер портит память
                     IntPtr buf = Marshal.AllocHGlobal(need);
                     try
                     {
@@ -206,12 +210,27 @@ namespace AioTemp
 
         Process helper;
         DateTime lastHelperCheck = DateTime.MinValue;
+        DateTime helperStarted = DateTime.MinValue;
+        int helperBackoffSec = 5;           // пауза перед повторным запуском helper (растёт при неудачах)
         int readFailures;
         byte[] lastPacket;
         int lastCpu = -1, lastGpu = -1;
-        int lastCpuSeen = int.MinValue;
+        int shownCpu = int.MinValue, shownGpu = int.MinValue; // что сейчас показано в трее
         bool warnedNoData;
         Icon lastIcon;
+
+        DateTime lastDataTime = DateTime.MinValue;   // время последних свежих данных (из JSON helper)
+        DateTime nextPoll = DateTime.MinValue;       // когда в следующий раз заглядывать в файл helper
+        DateTime nextOpenAttempt = DateTime.MinValue; // когда в следующий раз искать/открывать экран
+        int openFailures;                             // подряд неудачных открытий/записей
+        int currentInterval = WriteIntervalMs;
+        DateTime lastErrLog = DateTime.MinValue;
+
+        // Буферы переиспользуются: никаких аллокаций на каждом тике
+        readonly byte[] binBuf = new byte[65536];
+        readonly byte[] binPrev = new byte[65536];
+        int binPrevLen = -1;
+        byte[] sendBuf;
 
         public TrayApp()
         {
@@ -251,34 +270,44 @@ namespace AioTemp
             return menu;
         }
 
+        // Иконка трея: скруглённая плитка с градиентом (цвет по температуре) и крупная цифра.
+        // Рисуется в реальном размере значка трея (16/20/24/32 px в зависимости от DPI), а не масштабируется —
+        // поэтому цифра остаётся чёткой. Вызывается только когда температура изменилась.
         Icon MakeIcon(int cpu)
         {
-            var bmp = new Bitmap(32, 32);
+            int sz = SystemInformation.SmallIconSize.Width;
+            if (sz < 16) sz = 16;
+            float k = sz / 32f;
+
+            Color top, bot;
+            if (cpu < 0) { top = Color.FromArgb(88, 92, 104); bot = Color.FromArgb(54, 57, 66); }
+            else if (cpu >= 80) { top = Color.FromArgb(240, 78, 78); bot = Color.FromArgb(172, 30, 38); }
+            else if (cpu >= 65) { top = Color.FromArgb(226, 142, 24); bot = Color.FromArgb(176, 92, 8); }
+            else { top = Color.FromArgb(44, 172, 102); bot = Color.FromArgb(22, 118, 68); }
+
+            var bmp = new Bitmap(sz, sz);
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
-                Color bg = Color.FromArgb(32, 32, 36);
-                if (cpu >= 0)
+
+                var area = new RectangleF(0, 0, sz, sz);
+                using (var path = RoundRect(new RectangleF(0.5f * k, 0.5f * k, sz - k, sz - k), 7f * k))
+                using (var fill = new LinearGradientBrush(area, top, bot, LinearGradientMode.Vertical))
                 {
-                    if (cpu >= 80) bg = Color.FromArgb(150, 30, 30);
-                    else if (cpu >= 65) bg = Color.FromArgb(150, 90, 20);
-                    else bg = Color.FromArgb(30, 110, 60);
+                    g.FillPath(fill, path);
                 }
-                using (var br = new SolidBrush(bg))
+
+                string text = cpu >= 0 ? cpu.ToString() : "–";
+                float px = (text.Length >= 3 ? 15f : 21f) * k;
+                using (var f = new Font("Segoe UI", px, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var br = new SolidBrush(Color.White))
+                using (var sf = new StringFormat())
                 {
-                    g.FillRectangle(br, 0, 0, 32, 32);
-                }
-                if (cpu >= 0)
-                {
-                    using (var f = new Font("Segoe UI", cpu >= 100 ? 12f : 16f, FontStyle.Bold, GraphicsUnit.Pixel))
-                    using (var br = new SolidBrush(Color.White))
-                    {
-                        var sf = new StringFormat();
-                        sf.Alignment = StringAlignment.Center;
-                        sf.LineAlignment = StringAlignment.Center;
-                        g.DrawString(cpu.ToString(), f, br, new RectangleF(0, 0, 32, 32), sf);
-                    }
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    g.DrawString(text, f, br, new RectangleF(0, 0.5f * k, sz, sz), sf);
                 }
             }
             IntPtr h = bmp.GetHicon();
@@ -289,17 +318,29 @@ namespace AioTemp
             return clone;
         }
 
+        static GraphicsPath RoundRect(RectangleF r, float rad)
+        {
+            float d = rad * 2;
+            var p = new GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
         [DllImport("user32.dll")]
         static extern bool DestroyIcon(IntPtr hIcon);
 
         void ShowTemp()
         {
             string text;
-            if (lastCpu < 0) text = "Нет данных от датчиков";
+            if (shownCpu < 0) text = "Нет данных от датчиков";
             else
             {
-                text = "CPU: " + lastCpu + " °C";
-                if (lastGpu >= 0) text += ", GPU: " + lastGpu + " °C";
+                text = "CPU: " + shownCpu + " °C";
+                if (shownGpu >= 0) text += ", GPU: " + shownGpu + " °C";
             }
             try { tray.ShowBalloonTip(3000, "AIO-Temp", text, ToolTipIcon.Info); } catch { }
         }
@@ -314,7 +355,9 @@ namespace AioTemp
             }
             try
             {
-                var d = ReadBin();
+                bool same;
+                var d = ReadBin(false, out same);
+                binPrevLen = -1; // чтобы первый опрос обязательно разобрал файл, а не счёл его «не менявшимся»
                 if (d != null && d["pid"] != null)
                 {
                     int pid = d["pid"].Value<int>();
@@ -324,12 +367,18 @@ namespace AioTemp
                         if (!p.HasExited && p.ProcessName == "SystemInfos")
                         {
                             helper = p;
+                            helperStarted = DateTime.Now;
+                            LowerPriority(p);
                             return;
                         }
                     }
                 }
             }
             catch { }
+
+            // Каждый новый запуск откладывает следующий (5 → 10 → 20 → … → 60 с), пока не пойдут свежие данные:
+            // так сбойный helper не превращается в цикл перезапусков, который сам грузит ПК.
+            helperBackoffSec = Math.Min(helperBackoffSec * 2, 60);
 
             string exe = Path.Combine(Program.AppDir, @"SDK\VC#\SystemInfos\vs2008\bin\x64\Release\SystemInfos.exe");
             if (!File.Exists(exe))
@@ -344,6 +393,8 @@ namespace AioTemp
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 helper = Process.Start(psi);
+                helperStarted = DateTime.Now;
+                LowerPriority(helper);
                 Program.Log("helper started: " + helper.Id);
             }
             catch (Exception ex)
@@ -362,19 +413,44 @@ namespace AioTemp
             }
         }
 
-        JObject ReadBin()
+        static void LowerPriority(Process p)
         {
+            try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+        }
+
+        static bool SameBytes(byte[] a, byte[] b, int n)
+        {
+            for (int i = 0; i < n; i++)
+                if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        // Читает файл helper в переиспользуемый буфер.
+        // skipUnchanged: если содержимое побайтно совпало с последним успешно разобранным — JSON заново
+        // не разбираем (helper обновляет файл раз в 5 с, а читаем мы раз в секунду), unchanged=true, результат null.
+        JObject ReadBin(bool skipUnchanged, out bool unchanged)
+        {
+            unchanged = false;
             try
             {
                 using (var fs = new FileStream(Program.BinPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    var buf = new byte[65536];
-                    int n = fs.Read(buf, 0, buf.Length);
+                    // Read() может вернуть меньше запрошенного — читаем в цикле до конца
+                    int n = 0, r;
+                    while (n < binBuf.Length && (r = fs.Read(binBuf, n, binBuf.Length - n)) > 0) n += r;
                     if (n < 8) return null;
-                    uint len = BitConverter.ToUInt32(buf, 0);
-                    if (len == 0 || len > 65532) return null;
-                    string json = Encoding.UTF8.GetString(buf, 4, (int)len);
-                    return JObject.Parse(json);
+                    if (skipUnchanged && n == binPrevLen && SameBytes(binBuf, binPrev, n))
+                    {
+                        unchanged = true;
+                        return null;
+                    }
+                    uint len = BitConverter.ToUInt32(binBuf, 0);
+                    if (len == 0 || len > 65532 || (long)len + 4 > n) return null;
+                    string json = Encoding.UTF8.GetString(binBuf, 4, (int)len);
+                    JObject obj = JObject.Parse(json);
+                    Buffer.BlockCopy(binBuf, 0, binPrev, 0, n);
+                    binPrevLen = n;
+                    return obj;
                 }
             }
             catch
@@ -457,14 +533,14 @@ namespace AioTemp
             double memTempV = d == null ? 0 : Num((Sensor(d, "memLayout", "temperature", null) ?? new JObject())["value"]);
             double memFreqV = d == null ? 0 : Num((Sensor(d, "memLayout", "currentRefreshRate", null) ?? new JObject())["value"]);
 
-            int cpuTemp = IV(cpuTempV, 999);
+            int cpuTemp = IV(cpuTempV, 255);
             int cpuTempFrac = IV((cpuTempV - cpuTemp) * 100, 99);
-            int gpuTemp = IV(gpuTempV, 999);
+            int gpuTemp = IV(gpuTempV, 255);
             int gpuTempFrac = IV((gpuTempV - gpuTemp) * 100, 99);
 
-            int cpuUtil = IV(cpuUtilV, 999);
+            int cpuUtil = IV(cpuUtilV, 255);
             int cpuUtilFrac = IV((cpuUtilV - cpuUtil) * 100, 99);
-            int gpuUtil = IV(gpuUtilV, 999);
+            int gpuUtil = IV(gpuUtilV, 255);
             int gpuUtilFrac = IV((gpuUtilV - gpuUtil) * 100, 99);
 
             int cpuPow = IV(cpuPowV, 9999);
@@ -479,13 +555,11 @@ namespace AioTemp
 
             int cpuFan = IV(cpuFanV, 9999);
             int fan = IV(fanV, 9999);
-            int memUtil = IV(memUtilV, 999);
+            int memUtil = IV(memUtilV, 255);
             int memUtilFrac = IV((memUtilV - memUtil) * 100, 99);
-            int memTemp = IV(memTempV, 999);
+            int memTemp = IV(memTempV, 255);
             int memTempFrac = IV((memTempV - memTemp) * 100, 99);
             int memFreq = IV(memFreqV, 9999);
-
-            DateTime now = DateTime.Now;
 
             byte[] sd = new byte[64];
             sd[0] = 1;
@@ -514,14 +588,7 @@ namespace AioTemp
             sd[23] = (byte)(cpuFan % 100);
             sd[24] = (byte)(fan / 100);
             sd[25] = (byte)(fan % 100);
-            sd[26] = (byte)int.Parse(now.Year.ToString().Substring(0, 2));
-            sd[27] = (byte)int.Parse(now.Year.ToString().Substring(2, 2));
-            sd[28] = (byte)now.Month;
-            sd[29] = (byte)now.Day;
-            sd[30] = (byte)now.Hour;
-            sd[31] = (byte)now.Minute;
-            sd[32] = (byte)now.Second;
-            sd[33] = (byte)now.DayOfWeek;
+            StampTime(sd, DateTime.Now);
             sd[34] = (byte)memUtil;
             sd[35] = (byte)(cpuPow / 100);
             sd[36] = (byte)(gpuPow / 100);
@@ -542,27 +609,64 @@ namespace AioTemp
             sd[51] = (byte)memUtilFrac;
             sd[52] = 0;
 
-            lastCpu = cpuTemp;
-            lastGpu = gpuTemp;
+            // нет датчика (значение 0) — для трея это «нет данных», а не «0 °C»
+            lastCpu = cpuTempV > 0 ? cpuTemp : -1;
+            lastGpu = gpuTempV > 0 ? gpuTemp : -1;
             return sd;
         }
 
-        bool OpenDevice()
+        // Дата/время пишутся в пакет при каждой отправке, а не только при чтении датчиков.
+        static void StampTime(byte[] sd, DateTime now)
+        {
+            sd[26] = (byte)(now.Year / 100);
+            sd[27] = (byte)(now.Year % 100);
+            sd[28] = (byte)now.Month;
+            sd[29] = (byte)now.Day;
+            sd[30] = (byte)now.Hour;
+            sd[31] = (byte)now.Minute;
+            sd[32] = (byte)now.Second;
+            sd[33] = (byte)now.DayOfWeek;
+        }
+
+        // Открывает экран. Если он не найден/не открывается — следующая попытка не сразу, а через 1…5 с:
+        // полный перебор всех HID-устройств (SetupAPI + CreateFile на каждое) — самая тяжёлая операция
+        // в программе, и гонять её 5 раз в секунду, пока экран отключён, незачем.
+        bool OpenDevice(DateTime now)
         {
             if (handle != Hid.Invalid) return true;
-            string p;
-            int l;
-            if (!Hid.Find(out p, out l)) return false;
-            devPath = p;
-            outLen = l;
-            handle = Hid.CreateFile(p, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-            if (handle == Hid.Invalid)
+            if (now < nextOpenAttempt) return false;
+
+            IntPtr h = Hid.Invalid;
+            // Сначала дешёвый путь: прежний адрес устройства (после сна/переподключения он обычно тот же)
+            if (devPath != null)
+                h = Hid.CreateFile(devPath, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (h == Hid.Invalid)
             {
-                Program.Log("HID open failed: " + Marshal.GetLastWin32Error());
+                string p;
+                int l;
+                if (Hid.Find(out p, out l))
+                {
+                    devPath = p;
+                    outLen = l;
+                    h = Hid.CreateFile(p, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                    if (h == Hid.Invalid && openFailures == 0)
+                        Program.Log("HID open failed: " + Marshal.GetLastWin32Error());
+                }
+            }
+            if (h == Hid.Invalid)
+            {
+                ScheduleReopen(now);
                 return false;
             }
-            Program.Log("HID opened: " + p);
+            handle = h;
+            Program.Log("HID opened: " + devPath);
             return true;
+        }
+
+        void ScheduleReopen(DateTime now)
+        {
+            if (openFailures < 100) openFailures++;
+            nextOpenAttempt = now.AddSeconds(Math.Min(openFailures, 5));
         }
 
         void CloseDevice()
@@ -574,80 +678,140 @@ namespace AioTemp
             }
         }
 
-        int tickCount;
+        void SetInterval(int ms)
+        {
+            if (ms == currentInterval) return;
+            currentInterval = ms;
+            timer.Interval = ms;
+        }
+
+        // Раз в секунду: смотрим, не обновил ли helper файл, и только тогда разбираем JSON.
+        void PollSensors(DateTime now)
+        {
+            // helper завершился сам — забываем его, ниже в OnTick он будет перезапущен (с паузой)
+            if (helper != null)
+            {
+                try { if (helper.HasExited) helper = null; } catch { helper = null; }
+            }
+
+            bool unchanged;
+            JObject d = ReadBin(true, out unchanged);
+            if (d != null)
+            {
+                DateTime st;
+                if (d["systemTime"] != null
+                    && DateTime.TryParse(d["systemTime"].ToString(), out st)
+                    && (now - st).TotalSeconds < 15)
+                {
+                    lastDataTime = st;
+                    lastPacket = BuildPacket(d);
+                }
+            }
+
+            if ((now - lastDataTime).TotalSeconds < 15)
+            {
+                readFailures = 0;
+                helperBackoffSec = 5;
+            }
+            else if ((now - helperStarted).TotalSeconds > 30) // даём helper время на старт
+            {
+                readFailures++;
+                if (readFailures > 10)
+                {
+                    readFailures = 0;
+                    try
+                    {
+                        if (helper != null && !helper.HasExited)
+                        {
+                            helper.Kill();
+                            helper.WaitForExit(1500); // иначе EnsureHelper может «подхватить» ещё умирающий процесс
+                        }
+                    }
+                    catch { }
+                    helper = null;
+                    EnsureHelper();
+                }
+            }
+        }
+
+        // Иконка и подсказка в трее обновляются только когда показанное значение изменилось.
+        void UpdateTray(DateTime now)
+        {
+            bool stale = (now - lastDataTime).TotalSeconds > 30; // helper замолчал — не показываем старую цифру
+            int cpu = stale ? -1 : lastCpu;
+            int gpu = stale ? -1 : lastGpu;
+            if (cpu == shownCpu && gpu == shownGpu) return;
+
+            if (cpu != shownCpu)
+            {
+                var old = lastIcon;
+                var icon = MakeIcon(cpu);
+                tray.Icon = icon;
+                lastIcon = icon;
+                if (old != null) old.Dispose();
+            }
+            shownCpu = cpu;
+            shownGpu = gpu;
+            tray.Text = cpu >= 0
+                ? ("AIO-Temp: CPU " + cpu + "°C" + (gpu >= 0 ? " / GPU " + gpu + "°C" : ""))
+                : "AIO-Temp: нет данных";
+        }
 
         void OnTick()
         {
             try
             {
-                tickCount++;
-                if (helper == null && (DateTime.Now - lastHelperCheck).TotalSeconds > 5)
+                DateTime now = DateTime.Now;
+
+                if (helper == null && (now - lastHelperCheck).TotalSeconds > helperBackoffSec)
                 {
                     EnsureHelper();
                 }
 
-                if (tickCount % 5 == 1)
+                if (now >= nextPoll)
                 {
-                    JObject d = ReadBin();
-                    bool fresh = false;
-                    if (d != null && d["systemTime"] != null)
-                    {
-                        DateTime st;
-                        if (DateTime.TryParse(d["systemTime"].ToString(), out st))
-                        {
-                            fresh = (DateTime.Now - st).TotalSeconds < 15;
-                        }
-                    }
-
-                    if (d != null && fresh)
-                    {
-                        readFailures = 0;
-                        lastPacket = BuildPacket(d);
-                    }
-                    else
-                    {
-                        readFailures++;
-                        if (readFailures > 10)
-                        {
-                            readFailures = 0;
-                            try { if (helper != null && !helper.HasExited) helper.Kill(); } catch { }
-                            helper = null;
-                            EnsureHelper();
-                        }
-                    }
+                    nextPoll = now.AddMilliseconds(900);
+                    PollSensors(now);
                 }
 
                 if (lastPacket == null) return;
 
-                if (lastCpu != lastCpuSeen)
-                {
-                    lastCpuSeen = lastCpu;
-                    var old = lastIcon;
-                    var icon = MakeIcon(lastCpu);
-                    tray.Icon = icon;
-                    lastIcon = icon;
-                    if (old != null) old.Dispose();
-                    tray.Text = lastCpu >= 0
-                        ? ("AIO-Temp: CPU " + lastCpu + "°C" + (lastGpu >= 0 ? " / GPU " + lastGpu + "°C" : ""))
-                        : "AIO-Temp";
-                }
+                UpdateTray(now);
 
-                if (!OpenDevice()) return;
+                // Экрана нет — тикаем раз в секунду вместо пяти
+                if (!OpenDevice(now))
+                {
+                    SetInterval(1000);
+                    return;
+                }
+                SetInterval(WriteIntervalMs);
 
                 int len = Math.Max(outLen, 65);
-                var pkt = new byte[len];
-                Array.Copy(lastPacket, 0, pkt, 0, 64);
+                if (sendBuf == null || sendBuf.Length != len) sendBuf = new byte[len];
+                Buffer.BlockCopy(lastPacket, 0, sendBuf, 0, 64);
+                StampTime(sendBuf, now);
                 uint written;
-                if (!Hid.WriteFile(handle, pkt, (uint)pkt.Length, out written, IntPtr.Zero))
+                if (Hid.WriteFile(handle, sendBuf, (uint)sendBuf.Length, out written, IntPtr.Zero))
+                {
+                    openFailures = 0;
+                }
+                else
                 {
                     int err = Marshal.GetLastWin32Error();
-                    Program.Log("write failed: " + err);
+                    if (openFailures == 0) Program.Log("write failed: " + err);
                     CloseDevice();
+                    ScheduleReopen(now);
                 }
             }
             catch (Exception ex)
             {
-                Program.Log("tick error: " + ex.Message);
+                // не чаще раза в 30 с, чтобы повторяющаяся ошибка не превратилась в запись в лог 5 раз в секунду
+                DateTime t = DateTime.Now;
+                if ((t - lastErrLog).TotalSeconds > 30)
+                {
+                    lastErrLog = t;
+                    Program.Log("tick error: " + ex.Message);
+                }
             }
         }
 
