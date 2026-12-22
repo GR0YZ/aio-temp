@@ -12,3 +12,9 @@ installer/assets/
 # IDE
 .vs/
 *.user
+
+# AIO-Temp Lite — локальная сборка и установщик драйвера
+/lite/*.exe
+/lite/*.zip
+/lite/installer/PawnIO_setup.exe
+/lite/tests/*.exe
