@@ -2,6 +2,12 @@
 AIO-Temp.exe
 Newtonsoft.Json.dll
 
+# proprietary HWiNFO / LOVINGCOOL SDK files — never commit or redistribute
+/SDK/
+SystemInfos.exe
+SystemInfos.exe.config
+HWiNFO64.dll
+
 # installer build output
 installer/output/
 installer/assets/
@@ -13,7 +19,7 @@ installer/assets/
 .vs/
 *.user
 
-# AIO-Temp Lite — локальная сборка и установщик драйвера
+# AIO-Temp Lite — build output and downloaded driver
 /lite/*.exe
 /lite/*.zip
 /lite/installer/PawnIO_setup.exe

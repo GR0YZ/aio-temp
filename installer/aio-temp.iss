@@ -82,13 +82,9 @@ Source: "{#SrcDir}\app.manifest"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcDir}\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SrcDir}\SDK\VC#\SystemInfos\vs2008\bin\x64\Release\*"; DestDir: "{app}\SDK\VC#\SystemInfos\vs2008\bin\x64\Release"; Flags: ignoreversion recursesubdirs
+Source: "{#SrcDir}\licenses\Newtonsoft.Json.LICENSE.md"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "{#ToolsDir}\register-task.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#ToolsDir}\unregister-task.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
-
-[InstallDelete]
-; Старые версии могли оставить лишние файлы — папку SDK перезаписываем целиком.
-Type: filesandordirs; Name: "{app}\SDK"
 
 [Icons]
 Name: "{group}\AIO-Temp"; Filename: "{app}\AIO-Temp.exe"; Comment: "Температура CPU в трее"
@@ -102,6 +98,7 @@ Filename: "{app}\AIO-Temp.exe"; Description: "Запустить AIO-Temp"; Flag
 
 [UninstallDelete]
 Type: files; Name: "{app}\aio-temp.log"
+Type: filesandordirs; Name: "{app}\licenses"
 Type: dirifempty; Name: "{app}"
 
 [UninstallRun]

@@ -1,6 +1,6 @@
 # AIO-Temp
 
-Минимальная замена **LOVINGCOOL Display** для экрана водяного охлаждения: выводит температуру процессора на USB-экран (HID, `VID 0x5131 / PID 0x2007`) и показывает её в системном трее.
+Минимальная замена **LOVINGCOOL Display** для экрана водяного охлаждения: выводит температуру процессора на USB-экран (HID, `VID 0x5131 / PID 0x2007`) и показывает её в системном трее. Проект неофициальный и не связан с LOVINGCOOL, HWiNFO или REALiX.
 
 Никакого Electron, видеорендера и пяти процессов. Только .NET Framework 4.8 и компактный HID-отправитель.
 
@@ -16,11 +16,11 @@
 
 ## Скачать 1.0.1
 
-Готовый установщик — в разделе **Releases**: **`AIO-Temp-1.0.1-setup.exe`** (4 МБ). Мастер сам создаст ярлыки, настроит автозапуск и добавит запись в «Приложения и возможности» — удаление штатное.
+Готовый установщик — в разделе **Releases**: **`AIO-Temp-1.0.1-setup.exe`**. Мастер сам создаст ярлыки, настроит автозапуск и добавит запись в «Приложения и возможности» — удаление штатное.
 
 Портативный вариант — `AIO-Temp-1.0.1.zip`: распаковать в постоянную папку и запустить `install.ps1` от администратора.
 
-В репозитории лежит только исходный код: собранный `AIO-Temp.exe`, `Newtonsoft.Json.dll` и папка `SDK\` в него не входят (см. `.gitignore` и `THIRD-PARTY.md`).
+**Файлы HWiNFO SDK в репозиторий и релизы не входят.** `SystemInfos.exe`, `SystemInfos.exe.config`, `HWiNFO64.dll` и драйвер HWiNFO принадлежат Martin Malík / REALiX s.r.o. и не покрыты MIT-лицензией проекта. Для работы программы нужна своя легально установленная копия LOVINGCOOL Display / HWiNFO SDK — подробности в `THIRD-PARTY.md`. Собранный `AIO-Temp.exe` в репозитории исходников тоже отсутствует (см. `.gitignore`).
 
 ---
 
@@ -36,8 +36,8 @@
 
 ## Что делает
 
-- читает датчики через **HWiNFO SDK** (`SystemInfos.exe`, лежит в `SDK\`);
-- собирает 64-байтный HID-пакет (протокол восстановлен из LOVINGCOOL Display 1.0.13);
+- читает датчики через **HWiNFO SDK** (`SystemInfos.exe` из папки `SDK\`, которую пользователь копирует из своей установки LOVINGCOOL Display);
+- собирает 64-байтный HID-пакет (формат определён для совместимости с LOVINGCOOL Display 1.0.13);
 - отправляет пакет 5 раз в секунду (экран не мигает и не «залипает»);
 - на проверенном экране показывает **температуру**; остальные поля пакета (загрузка, ватты, частоты, вентиляторы, ОЗУ, дата) прошивка этой модели игнорирует;
 - значения датчиков обновляет раз в 5 секунд (настраивается в исходнике, см. ниже);
@@ -102,7 +102,8 @@ Get-PnpDevice -PresentOnly | Where-Object InstanceId -match 'VID_5131&PID_2007'
 
 - Windows 10/11 x64;
 - .NET Framework 4.8 (входит в Windows 10/11);
-- **права администратора** — драйверу HWiNFO нужен доступ к MSR для чтения температуры CPU.
+- **права администратора** — драйверу HWiNFO нужен доступ к MSR для чтения температуры CPU;
+- своя легальная установка **LOVINGCOOL Display** (из неё берутся файлы HWiNFO SDK, см. `THIRD-PARTY.md`).
 
 ---
 
@@ -113,13 +114,15 @@ Get-PnpDevice -PresentOnly | Where-Object InstanceId -match 'VID_5131&PID_2007'
 1. Запусти `AIO-Temp-1.0.1-setup.exe` и прими лицензию.
 2. Оставь включённым «Запускать AIO-Temp при входе в Windows» — установщик создаст задачу планировщика **AIO-Temp** с наивысшими правами.
 3. Программа ставится в `C:\Program Files\AIO-Temp`, ярлык появляется в «Пуске», запись — в «Приложениях».
+4. Скопируй папку `SDK` из своей установки LOVINGCOOL Display в `C:\Program Files\AIO-Temp\SDK\`. Нужный путь: `SDK\VC#\SystemInfos\vs2008\bin\x64\Release\SystemInfos.exe`. Без этих файлов программа запустится, но не сможет читать датчики.
 
 Через несколько секунд в трее появится иконка с температурой, а на экране водянки — значение температуры (на проверенной 4,0″ модели показывается только оно).
 
 ### Скриптом (портативно)
 
 1. Распакуй архив в постоянную папку, например `C:\Tools\AIO-Temp`. После установки папку лучше не перемещать (путь прописывается в задачу планировщика).
-2. Запусти PowerShell от администратора и выполни:
+2. Скопируй свою папку `SDK` из установки LOVINGCOOL Display в `C:\Tools\AIO-Temp\SDK\`.
+3. Запусти PowerShell от администратора и выполни:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -151,11 +154,13 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 
 ```
 AIO-Temp.exe            программа (трей + HID)
-Newtonsoft.Json.dll     зависимость (MIT)
-SDK\                    HWiNFO SDK: SystemInfos.exe + HWiNFO64.dll (см. THIRD-PARTY.md)
+Newtonsoft.Json.dll     зависимость (MIT, см. licenses\Newtonsoft.Json.LICENSE.md)
 tools\                  register-task.ps1 / unregister-task.ps1 для задачи планировщика
+licenses\               текст лицензии Newtonsoft.Json
 LICENSE, THIRD-PARTY.md, README.md
 ```
+
+Папка `SDK\` с файлами HWiNFO SDK в комплект **не входит** — пользователь копирует её из своей легальной установки LOVINGCOOL Display (см. `THIRD-PARTY.md`).
 
 В zip-архиве дополнительно лежат `install.ps1`, `uninstall.ps1`, `build.ps1`, `app.ico`, `app.manifest` и `src\AIO-Temp.cs`.
 
@@ -185,6 +190,8 @@ LICENSE, THIRD-PARTY.md, README.md
 
 Температура берётся из сенсора **CPU Package** (весь процессор). Если его нет — максимум по ядрам.
 
+Формат HID-пакета определён для совместимости с оборудованием; код, ресурсы и графика LOVINGCOOL Display в проекте не используются.
+
 ---
 
 ## Сборка из исходников
@@ -193,7 +200,7 @@ LICENSE, THIRD-PARTY.md, README.md
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Нужен `csc.exe` из .NET Framework 4.8 (входит в Windows) и папка `SDK` с `SystemInfos.exe` + `HWiNFO64.dll`.
+Нужен `csc.exe` из .NET Framework 4.8 (входит в Windows) и папка `SDK` с `SystemInfos.exe` + `HWiNFO64.dll` + `Newtonsoft.Json.dll` из твоей легальной установки LOVINGCOOL Display (в репозиторий и релизы она не входит).
 
 Чтобы обновление температуры было чаще (ценой нагрузки), в `src\AIO-Temp.cs` найди `HelperRefreshMs` и поставь `2000` или `500` — это период опроса датчиков в миллисекундах.
 
@@ -206,7 +213,7 @@ powershell -ExecutionPolicy Bypass -File .\installer\make-assets.ps1
 iscc .\installer\aio-temp.iss
 ```
 
-Готовый `AIO-Temp-1.0.1-setup.exe` появится в `installer\output`. Скрипт `installer\aio-temp.iss` сам находит папку с `AIO-Temp.exe` и `SDK\` (корень проекта или `release-src`).
+Готовый `AIO-Temp-1.0.1-setup.exe` появится в `installer\output`. Скрипт `installer\aio-temp.iss` сам находит папку с `AIO-Temp.exe` (корень проекта или `release-src`). Файлы `SDK\` в установщик не упаковываются.
 
 Иконки: `app.ico` генерируется скриптом `installer\make-icon.py` (нужен Pillow). Если меняешь дизайн — правь скрипт и перегенерируй иконку, а не рисуй `.ico` вручную; картинки мастера установки (`installer\make-assets.ps1`) берут из него размеры 64 и 32 px.
 
@@ -215,7 +222,7 @@ iscc .\installer\aio-temp.iss
 ## Ограничения
 
 - Список поддерживаемых экранов — в разделе «Поддерживаемые модели». Для экрана с другим `VID/PID` нужно добавить его в `Hid.Find()` и подобрать пакет.
-- Для работы нужен проприетарный HWiNFO SDK из комплекта LOVINGCOOL (`SDK\`), он **не** покрыт лицензией MIT этого проекта — см. `THIRD-PARTY.md`.
+- Для работы нужен проприетарный HWiNFO SDK из твоей установки LOVINGCOOL Display (`SDK\`). Он **не** распространяется вместе с проектом и **не** покрыт лицензией MIT — см. `THIRD-PARTY.md`.
 - Показывает CPU Package, а не отдельное ядро. LOVINGCOOL показывал Core 0, поэтому цифры на 4–6 °C выше — это нормально и правильнее.
 
 ---
@@ -223,3 +230,5 @@ iscc .\installer\aio-temp.iss
 ## Лицензия
 
 Код проекта — MIT (см. `LICENSE`). Сторонние компоненты — `THIRD-PARTY.md`.
+
+AIO-Temp — неофициальный проект, не связанный с LOVINGCOOL, HWiNFO или REALiX s.r.o. Названия LOVINGCOOL, LOVINGCOOL Display и HWiNFO принадлежат их правообладателям и упомянуты только для обозначения совместимости.

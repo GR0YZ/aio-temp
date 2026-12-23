@@ -1,26 +1,29 @@
-# Сторонние компоненты
+# Сторонние компоненты и правовая информация
 
-Проект **AIO-Temp** распространяется по лицензии MIT (см. `LICENSE`). В архив/репозиторий входят чужие компоненты, у каждого своя лицензия.
+Проект **AIO-Temp** распространяется по лицензии MIT (см. `LICENSE`). Лицензия MIT относится только к коду и файлам самого проекта. Сторонние компоненты, перечисленные ниже, имеют собственные лицензии и условия.
 
-## 1. HWiNFO SDK — `SDK\`
+## 1. HWiNFO SDK / LOVINGCOOL Display — не распространяется
 
-```
-SDK\VC#\SystemInfos\vs2008\bin\x64\Release\SystemInfos.exe
-SDK\VC#\SystemInfos\vs2008\bin\x64\Release\SystemInfos.exe.config
-SDK\VC#\SystemInfos\vs2008\bin\x64\Release\HWiNFO64.dll
-SDK\VC#\SystemInfos\vs2008\bin\x64\Release\Newtonsoft.Json.dll
-```
+`SystemInfos.exe`, `SystemInfos.exe.config`, `HWiNFO64.dll` и драйвер HWiNFO являются собственностью **Martin Malík / REALiX s.r.o.** и входят в состав **HWiNFO SDK** и программы **LOVINGCOOL Display**.
 
-- `SystemInfos.exe`, `HWiNFO64.dll` — © Martin Malík / REALiX s.r.o., часть **HWiNFO SDK** и программы **LOVINGCOOL Display 1.0.13**. Права на эти файлы принадлежат их авторам; здесь они лежат только для совместимости, чтобы программа работала «из коробки».
-- Лицензия MIT этого проекта **не распространяется** на эти файлы.
-- Если публикуешь проект публично и не хочешь распространять чужие бинарники — удали папку `SDK\` из репозитория/релиза и попроси пользователей скопировать её из своей установки LOVINGCOOL. Программа ищет её по пути `SDK\VC#\SystemInfos\vs2008\bin\x64\Release\`.
-- Драйвер HWiNFO (`HWiNFO_x64_*.sys`) не входит в архив: `SystemInfos.exe` извлекает и загружает его сам, из `%TEMP%`.
+- Эти файлы **не входят** ни в репозиторий, ни в релизы AIO-Temp.
+- Лицензия MIT этого проекта на них **не распространяется**.
+- Для работы программы пользователь должен использовать собственную легально установленную копию LOVINGCOOL Display / HWiNFO SDK. Файлы кладутся в папку `SDK\` рядом с программой по пути `SDK\VC#\SystemInfos\vs2008\bin\x64\Release\`.
+- Распространение этих файлов третьим лицам без разрешения правообладателя не допускается.
 
-## 2. Newtonsoft.Json — `Newtonsoft.Json.dll`
+## 2. Newtonsoft.Json
 
-- © James Newton-King, лицензия **MIT**: https://github.com/JamesNK/Newtonsoft.Json/blob/master/LICENSE.md
+- © James Newton-King, лицензия **MIT**: https://github.com/JamesNK/Newtonsoft.Json
+- Полный текст лицензии: `licenses/Newtonsoft.Json.LICENSE.md`.
 - Используется для разбора JSON от `SystemInfos.exe`.
+- В релизных сборках может поставляться неизменённая официальная библиотека вместе с текстом лицензии. В репозитории исходников DLL отсутствует: `build.ps1` берёт её из папки `SDK\` пользователя.
 
 ## 3. .NET Framework 4.8
 
-- Компилятор `csc.exe` и библиотеки `System.*` — © Microsoft, поставляются вместе с Windows. В архив не входят.
+- Компилятор `csc.exe` и библиотеки `System.*` — © Microsoft, поставляются вместе с Windows. В репозиторий и релизы не входят.
+
+## 4. Неофициальный проект
+
+AIO-Temp — независимый неофициальный проект сообщества. Он не связан с LOVINGCOOL, HWiNFO, REALiX s.r.o. и не одобрен ими.
+
+Названия LOVINGCOOL, LOVINGCOOL Display и HWiNFO упомянуты исключительно для обозначения совместимости и принадлежат их правообладателям. Код, ресурсы, иконки и другие материалы LOVINGCOOL Display / HWiNFO в проекте не используются; формат HID-пакета определён для обеспечения совместимости с оборудованием.
