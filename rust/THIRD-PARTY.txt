@@ -1140,3 +1140,11 @@ PawnIO 2.2.0 © namazso. Official installer redistributed unmodified under the a
 https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
 IntelMSR 0.2.12 (LGPL-2.1-or-later). See COPYING-IntelMSR.txt and the sources in lite/third-party/PawnIO.Modules.
 https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12
+
+IntelMSR.p Copyright (C) 2025 namazso <admin@namazso.eu>
+registry.inc Copyright (C) 2026 namazso <admin@namazso.eu>
+Both files are LGPL-2.1-or-later. Other headers carry their own notices, including 0BSD. Source.zip contains the application and module sources, notices and build scripts. This software is provided without warranty. Modification for personal use and reverse engineering for debugging such modifications are permitted for the application in accordance with LGPL 2.1 section 6.
+
+The official PawnIO installer is a separate, unmodified work. Its redistribution is permitted by its author. No MIT license is asserted for PawnIO. The open source edition of the driver has separate GPL terms with an exception.
+https://github.com/namazso/PawnIO.Modules/wiki/Using-PawnIO-Modules#licensing-considerations
+https://github.com/namazso/PawnIO/blob/2.2.0/README.md

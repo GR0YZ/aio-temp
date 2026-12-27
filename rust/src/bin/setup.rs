@@ -22,7 +22,7 @@ const DRIVER: &str = "PawnIO_setup.exe";
 const SETUP: &str = "Setup.exe";
 const NAME: &str = "AIO-Temp Rust + PawnIO";
 const KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\AioTempRustPawnIO";
-const FILES: [(&str, &[u8]); 7] = [
+const FILES: [(&str, &[u8]); 8] = [
     (APP, include_bytes!("../../out/AIO-Temp.exe")),
     (
         DRIVER,
@@ -32,6 +32,7 @@ const FILES: [(&str, &[u8]); 7] = [
         "COPYING-IntelMSR.txt",
         include_bytes!("../../../lite/third-party/PawnIO.Modules/COPYING"),
     ),
+    ("Source.zip", include_bytes!("../../out/Source.zip")),
     ("LICENSE", include_bytes!("../../LICENSE")),
     ("THIRD-PARTY.txt", include_bytes!("../../THIRD-PARTY.txt")),
     (

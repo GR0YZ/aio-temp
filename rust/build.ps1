@@ -28,6 +28,17 @@ try {
     }
     $target = 'x86_64-pc-windows-msvc'
     New-Item -ItemType Directory -Force -Path out | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $root = (Resolve-Path '..').Path
+    $zipPath = Join-Path $PSScriptRoot 'out\Source.zip'
+    if (Test-Path $zipPath) {Remove-Item -LiteralPath $zipPath}
+    $zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
+    try {
+        foreach ($name in (Get-Content 'source-files.txt')) {
+            $file = Join-Path $root $name
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, $name)
+        }
+    } finally { $zip.Dispose() }
     foreach ($bin in @('AIO-Temp','AIO-Temp-Rust-Setup')) {
         & cargo build --locked --target $target --target-dir target --release --bin $bin
         if ($LASTEXITCODE) {throw "Build failed for $bin"}
