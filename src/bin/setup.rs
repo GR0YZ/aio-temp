@@ -26,7 +26,7 @@ const FILES: [(&str, &[u8]); 8] = [
     (APP, include_bytes!("../../out/AIO-Temp.exe")),
     (DRIVER, include_bytes!("../../out/PawnIO_setup.exe")),
     (
-        "COPYING-IntelMSR.txt",
+        "COPYING-PawnIO-Modules.txt",
         include_bytes!("../../third-party/PawnIO.Modules/COPYING"),
     ),
     ("Source.zip", include_bytes!("../../out/Source.zip")),
@@ -74,7 +74,7 @@ fn choice(installed: bool) -> Res<i32> {
         TASKDIALOG_BUTTON {
             nButtonID: 101,
             pszButtonText: w!(
-                "Проверить ПК\nПроверить модель CPU и экран USB без загрузки драйвера"
+                "Проверить ПК\nОпределить датчик и проверить USB без установки драйвера"
             ),
         },
         TASKDIALOG_BUTTON {
@@ -83,8 +83,8 @@ fn choice(installed: bool) -> Res<i32> {
         },
     ];
     let config=TASKDIALOGCONFIG{cbSize:size_of::<TASKDIALOGCONFIG>() as u32,dwFlags:TDF_USE_COMMAND_LINKS|TDF_ALLOW_DIALOG_CANCELLATION,dwCommonButtons:TDCBF_CANCEL_BUTTON,
- pszWindowTitle:w!("AIO-Temp Rust + PawnIO · 1.0.0"),
- pszMainInstruction:w!("Температура процессора · Intel X99"),
+ pszWindowTitle:w!("AIO-Temp 1.0.1"),
+ pszMainInstruction:w!("Температура процессора"),
  pszContent:w!("Закройте другие версии AIO-Temp. Если драйвер отсутствует, откроется официальный мастер PawnIO 2.2.0. Завершите его установку со стандартными правами доступа. При удалении программы PawnIO останется в системе."),
  cButtons:if installed{3}else{2},pButtons:buttons.as_ptr(),nDefaultButton:100,cxWidth:300,..Default::default()};
     let mut action = 0;
@@ -125,7 +125,7 @@ fn register(dir: &Path) -> Res<()> {
             return Err("В реестре уже есть запись AioTempRustPawnIO.".into());
         }
         for (name, value) in [
-            ("DisplayName", format!("{NAME}")),
+            ("DisplayName", "AIO-Temp".to_string()),
             ("DisplayVersion", env!("CARGO_PKG_VERSION").into()),
             ("DisplayIcon", format!("{},0", dir.join(APP).display())),
             ("InstallLocation", dir.display().to_string()),
@@ -190,7 +190,7 @@ fn stage(dir: &Path) -> Res<()> {
     Ok(())
 }
 fn install(dir: &Path) -> Res<String> {
-    let model = cpu()?;
+    let (model, kind) = cpu()?;
     fs::create_dir(dir).map_err(|e| format!("{} — {e}", dir.display()))?;
 
     let result = (|| -> Res<String> {
@@ -204,7 +204,7 @@ fn install(dir: &Path) -> Res<String> {
                 return Err(format!("Мастер PawnIO завершился с кодом {status}. Если требуется перезагрузка, выполните её и снова запустите установку."));
             }
         }
-        let device = Sensor::open()?;
+        let device = Sensor::open(kind)?;
         let (temp, src) = device.read()?;
         let display = Display::find()
             .and_then(|mut d| d.send(temp))
@@ -237,7 +237,7 @@ fn check(dir: &Path) -> Res<()> {
     for (name, bytes) in FILES.iter().take(2) {
         let path = dir.join(name);
         if fs::read(&path).map_err(|e| e.to_string())? != *bytes {
-            return Err(format!("Файл {name} отличается от встроенной сборки. Откройте установщик соответствующей версии."));
+            return Err(format!("Файл {name} отличается от встроенной сборки. Удалите прежнюю сборку через «Установленные приложения» и запустите этот мастер снова."));
         }
     }
     Ok(())
@@ -249,11 +249,16 @@ fn run() -> Res<()> {
     loop {
         let option = if remove { 102 } else { choice(installed)? };
         if option == 101 {
-            let cpu = cpu().unwrap_or_else(|e| e);
+            let cpu = cpu().map(|(model, _)| model).unwrap_or_else(|e| e);
             let usb = Display::find()
                 .map(|_| "Экран 5131:2007 найден. Отчёт 65 байт.".into())
                 .unwrap_or_else(|e| e);
-            message(&format!("{cpu}\n\n{usb}\n\nПроверка без драйвера. Для измерения температуры нужен PawnIO."),MB_ICONINFORMATION);
+            message(
+                &format!(
+                    "{cpu}\n\n{usb}\n\nДля проверки показаний выберите «Установить и проверить»."
+                ),
+                MB_ICONINFORMATION,
+            );
             continue;
         }
         if option != 100 && option != 102 {
@@ -268,7 +273,7 @@ fn run() -> Res<()> {
                 return Err("Программа не установлена.".into());
             }
             if message(
-                "Удалить AIO-Temp Rust + PawnIO? Драйвер PawnIO сохранится.",
+                "Удалить AIO-Temp? Драйвер PawnIO сохранится.",
                 MB_YESNO | MB_DEFBUTTON2,
             ) != IDYES
             {
@@ -281,7 +286,7 @@ fn run() -> Res<()> {
                 if later {
                     "Программа удалена. Оставшиеся файлы установщика будут удалены после перезагрузки."
                 } else {
-                    "AIO-Temp Rust + PawnIO удалена."
+                    "AIO-Temp удалена."
                 },
                 MB_OK,
             );

@@ -19,9 +19,11 @@ src/logic.rs
 src/tests.rs
 src/usb.rs
 src/win.rs
+third-party/PawnIO.Modules/AMDFamily17.bin
 third-party/PawnIO.Modules/COPYING
 third-party/PawnIO.Modules/IntelMSR.bin
 third-party/PawnIO.Modules/PawnIO.Modules-0.2.12/.github/workflows/ci.yml
+third-party/PawnIO.Modules/PawnIO.Modules-0.2.12/AMDFamily17.p
 third-party/PawnIO.Modules/PawnIO.Modules-0.2.12/IntelMSR.p
 third-party/PawnIO.Modules/PawnIO.Modules-0.2.12/include/core.inc
 third-party/PawnIO.Modules/PawnIO.Modules-0.2.12/include/extra.inc
