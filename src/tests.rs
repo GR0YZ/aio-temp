@@ -23,13 +23,67 @@ fn all_thermal_fields() {
     assert_eq!(n, 65536);
 }
 #[test]
-fn xeon_models() {
-    for id in [0x306f2, 0x406f1] {
-        assert!(supported(id));
+fn intel_uses_capabilities() {
+    let intel = b"GenuineIntel";
+    for signature in [0x306f2, 0x406f1, 0x906ea, 0x806f1, 0xb0671, 0xc0662] {
+        assert_eq!(
+            detect(intel, signature, 32, 65),
+            Some(Cpu::Intel {
+                package: true,
+                cores: true
+            })
+        );
     }
-    for id in [0x306e4, 0x906ea, 0x406e3, 0x806f1, 0x40ff1] {
-        assert!(!supported(id));
+    assert_eq!(
+        detect(intel, 0x906ea, 32, 1),
+        Some(Cpu::Intel {
+            package: false,
+            cores: true
+        })
+    );
+    assert_eq!(
+        detect(intel, 0x906ea, 32, 64),
+        Some(Cpu::Intel {
+            package: true,
+            cores: false
+        })
+    );
+    assert_eq!(detect(intel, 0x906ea, 0, 65), None);
+    assert_eq!(detect(intel, 0x906ea, 32, 0), None);
+    assert_eq!(detect(b"UnknownCPU12", 0x906ea, 32, 65), None);
+}
+#[test]
+fn amd_family_selection() {
+    for family in 15..=31 {
+        let id = ((family - 15) << 20) | 0xf00;
+        let expected = matches!(family, 0x17 | 0x19 | 0x1a).then_some(Cpu::Zen);
+        assert_eq!(detect(b"AuthenticAMD", id, 0, 0), expected);
     }
+    assert_eq!(detect(b"AuthenticAMD", 0x806f1, 32, 65), None);
+}
+#[test]
+fn amd_range_rounding_and_invalid_data() {
+    for mode in [0, 1 << 19, 3 << 16, (1 << 19) | (3 << 16)] {
+        for n in 0..2048u32 {
+            let x = n as i32 - if mode == 0 { 0 } else { 392 };
+            let expected = if (8..=1000).contains(&x) {
+                Some(((x + 4) / 8) as u32)
+            } else {
+                None
+            };
+            assert_eq!(tctl((n << 21) | mode), expected);
+        }
+    }
+    assert_eq!(tctl(u32::MAX), None);
+    assert_eq!(tctl(0), None);
+    assert_eq!(tctl((100 * 8 << 21) | (1 << 19)), Some(51));
+}
+#[test]
+fn amd_read_layout() {
+    let r = request(Reading::Tctl);
+    assert_eq!(&r[..15], b"ioctl_read_smn\0");
+    assert_eq!(&r[15..32], &[0; 17]);
+    assert_eq!(&r[32..], &[0, 0x98, 5, 0, 0, 0, 0, 0]);
 }
 #[test]
 fn package_skips_core_loop() {
@@ -131,7 +185,7 @@ fn win32_probe_without_driver() {
 }
 #[test]
 fn pawnio_layout() {
-    let r = request(0x1b1);
+    let r = request(Reading::Package);
     assert_eq!(&r[..15], b"ioctl_read_msr\0");
     assert_eq!(&r[15..32], &[0; 17]);
     assert_eq!(&r[32..], &[177, 1, 0, 0, 0, 0, 0, 0]);
@@ -145,8 +199,8 @@ fn release_metadata_matches_cargo() {
         assert!(resources.contains(&format!("{key} {},0", v.replace('.', ","))));
     }
     assert!(include_str!("../app.manifest").contains(&format!("version=\"{v}.0\"")));
-    assert!(include_str!("bin/setup.rs").contains(&format!("PawnIO · {v}")));
-    assert!(include_str!("win.rs").contains(&format!("PawnIO · {v}")));
+    assert!(include_str!("bin/setup.rs").contains(&format!("AIO-Temp {v}")));
+    assert!(include_str!("win.rs").contains(&format!("AIO-Temp {v}")));
 }
 
 #[test]
@@ -158,6 +212,8 @@ fn source_archive_includes_licenses_and_omits_installers() {
         "Rust-licenses.html",
         "third-party/PawnIO.Modules/COPYING",
         "third-party/PawnIO.Modules/PawnIO.Modules-0.2.12/IntelMSR.p",
+        "third-party/PawnIO.Modules/PawnIO.Modules-0.2.12/AMDFamily17.p",
+        "third-party/PawnIO.Modules/AMDFamily17.bin",
         "src/bin/setup.rs",
         "src/bin/tray.rs",
         "build.ps1",

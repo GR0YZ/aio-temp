@@ -26,6 +26,9 @@ try {
     if ((Get-FileHash 'third-party\PawnIO.Modules\IntelMSR.bin' -Algorithm SHA256).Hash -ne '30a5a302283de1e080dfee99e686eca91d7e53e911095cb91a320fb961f1ce12') {
         throw 'Unexpected IntelMSR module.'
     }
+    if ((Get-FileHash 'third-party\PawnIO.Modules\AMDFamily17.bin' -Algorithm SHA256).Hash -ne 'dae74615761b78bdf064dfb3e136252ddcc6fc727d88f14738d0e5800d427a91') {
+        throw 'Unexpected AMDFamily17 module.'
+    }
     $target = 'x86_64-pc-windows-msvc'
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -36,7 +39,7 @@ try {
     try {
         foreach ($name in (Get-Content 'source-files.txt')) {
             if ($name -match '(^[./\\]*[/\\]|(^|/)\.\.(/|$)|:|\\|^(sdk|out|target|dist)/|\.(exe|dll|sys|msi|cab|zip|7z|rar|pfx|key)$)' -or
-                ($name -match '\.bin$' -and $name -cne 'third-party/PawnIO.Modules/IntelMSR.bin')) {
+                ($name -match '\.bin$' -and $name -cnotin @('third-party/PawnIO.Modules/IntelMSR.bin','third-party/PawnIO.Modules/AMDFamily17.bin'))) {
                 throw "Unexpected source entry: $name"
             }
             $file = Join-Path $root $name
@@ -53,8 +56,8 @@ try {
     }
     & cargo test --locked --target $target --target-dir target --lib --bin AIO-Temp --bin AIO-Temp-Rust-Setup
     if ($LASTEXITCODE) {throw 'Tests failed. Close AIO-Temp before running tests.'}
-    $setup = 'AIO-Temp-Rust-1.0-Setup.exe'
-    $full = 'AIO-Temp-Rust-1.0-Full.zip'
+    $setup = 'AIO-Temp-1.0.1-Setup.exe'
+    $full = 'AIO-Temp-1.0.1-Full.zip'
     New-Item -ItemType Directory -Force -Path dist | Out-Null
     Copy-Item out\AIO-Temp-Rust-Setup.exe "dist\$setup" -Force
     $fullPath = Join-Path $root "dist\$full"

@@ -180,8 +180,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 }
 fn run() -> Res<()> {
     let _instance = Instance::acquire()?;
-    let cpu = cpu()?;
-    let sensor = Sensor::open()?;
+    let (cpu, kind) = cpu()?;
+    let sensor = Sensor::open(kind)?;
     if std::env::args_os().any(|a| a == "--check") {
         let (t, source) = sensor.read()?;
         let usb = Display::find()
