@@ -1138,7 +1138,7 @@ The availability of this Exception does not imply any general presumption that t
 
 PawnIO 2.2.0 © namazso. Official installer redistributed unmodified under the author's permission. The binary release is governed by the publisher's terms.
 https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
-IntelMSR 0.2.12 (LGPL-2.1-or-later). See COPYING-IntelMSR.txt and the sources in lite/third-party/PawnIO.Modules.
+IntelMSR 0.2.12 (LGPL-2.1-or-later). See COPYING-IntelMSR.txt and the sources in third-party/PawnIO.Modules.
 https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12
 
 IntelMSR.p Copyright (C) 2025 namazso <admin@namazso.eu>

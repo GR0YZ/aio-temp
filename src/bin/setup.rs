@@ -24,13 +24,10 @@ const NAME: &str = "AIO-Temp Rust + PawnIO";
 const KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\AioTempRustPawnIO";
 const FILES: [(&str, &[u8]); 8] = [
     (APP, include_bytes!("../../out/AIO-Temp.exe")),
-    (
-        DRIVER,
-        include_bytes!("../../../lite/installer/PawnIO_setup.exe"),
-    ),
+    (DRIVER, include_bytes!("../../out/PawnIO_setup.exe")),
     (
         "COPYING-IntelMSR.txt",
-        include_bytes!("../../../lite/third-party/PawnIO.Modules/COPYING"),
+        include_bytes!("../../third-party/PawnIO.Modules/COPYING"),
     ),
     ("Source.zip", include_bytes!("../../out/Source.zip")),
     ("LICENSE", include_bytes!("../../LICENSE")),
@@ -82,11 +79,11 @@ fn choice(installed: bool) -> Res<i32> {
         },
         TASKDIALOG_BUTTON {
             nButtonID: 102,
-            pszButtonText: w!("Удалить\nУдалить программу Rust"),
+            pszButtonText: w!("Удалить\nУдалить AIO-Temp, сохранив PawnIO"),
         },
     ];
     let config=TASKDIALOGCONFIG{cbSize:size_of::<TASKDIALOGCONFIG>() as u32,dwFlags:TDF_USE_COMMAND_LINKS|TDF_ALLOW_DIALOG_CANCELLATION,dwCommonButtons:TDCBF_CANCEL_BUTTON,
- pszWindowTitle:w!("AIO-Temp Rust + PawnIO · 2.0.0"),
+ pszWindowTitle:w!("AIO-Temp Rust + PawnIO · 1.0.0"),
  pszMainInstruction:w!("Температура процессора · Intel X99"),
  pszContent:w!("Закройте другие версии AIO-Temp. Если драйвер отсутствует, откроется официальный мастер PawnIO 2.2.0. Завершите его установку со стандартными правами доступа. При удалении программы PawnIO останется в системе."),
  cButtons:if installed{3}else{2},pButtons:buttons.as_ptr(),nDefaultButton:100,cxWidth:300,..Default::default()};
@@ -129,7 +126,7 @@ fn register(dir: &Path) -> Res<()> {
         }
         for (name, value) in [
             ("DisplayName", format!("{NAME}")),
-            ("DisplayVersion", "2.0.0".into()),
+            ("DisplayVersion", env!("CARGO_PKG_VERSION").into()),
             ("DisplayIcon", format!("{},0", dir.join(APP).display())),
             ("InstallLocation", dir.display().to_string()),
             (

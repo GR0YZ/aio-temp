@@ -26,7 +26,7 @@ pub fn message(text: &str, style: u32) -> i32 {
         MessageBoxW(
             null_mut(),
             wide(text).as_ptr(),
-            w!("AIO-Temp Rust + PawnIO · 2.0.0"),
+            w!("AIO-Temp Rust + PawnIO · 1.0.0"),
             style | MB_SETFOREGROUND,
         )
     }
@@ -126,7 +126,7 @@ pub fn cpu() -> Res<String> {
 }
 
 pub struct Sensor(File, u32);
-const MODULE: &[u8] = include_bytes!("../../lite/third-party/PawnIO.Modules/IntelMSR.bin");
+const MODULE: &[u8] = include_bytes!("../third-party/PawnIO.Modules/IntelMSR.bin");
 fn connect() -> io::Result<File> {
     std::fs::OpenOptions::new()
         .read(true)

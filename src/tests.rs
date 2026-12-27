@@ -136,3 +136,39 @@ fn pawnio_layout() {
     assert_eq!(&r[15..32], &[0; 17]);
     assert_eq!(&r[32..], &[177, 1, 0, 0, 0, 0, 0, 0]);
 }
+
+#[test]
+fn release_metadata_matches_cargo() {
+    let v = env!("CARGO_PKG_VERSION");
+    let resources = include_str!("../assets.rc");
+    for key in ["FILEVERSION", "PRODUCTVERSION"] {
+        assert!(resources.contains(&format!("{key} {},0", v.replace('.', ","))));
+    }
+    assert!(include_str!("../app.manifest").contains(&format!("version=\"{v}.0\"")));
+    assert!(include_str!("bin/setup.rs").contains(&format!("PawnIO · {v}")));
+    assert!(include_str!("win.rs").contains(&format!("PawnIO · {v}")));
+}
+
+#[test]
+fn source_archive_includes_licenses_and_omits_installers() {
+    let names: Vec<_> = include_str!("../source-files.txt").lines().collect();
+    for file in [
+        "LICENSE",
+        "THIRD-PARTY.txt",
+        "Rust-licenses.html",
+        "third-party/PawnIO.Modules/COPYING",
+        "third-party/PawnIO.Modules/PawnIO.Modules-0.2.12/IntelMSR.p",
+        "src/bin/setup.rs",
+        "src/bin/tray.rs",
+        "build.ps1",
+        "Cargo.lock",
+    ] {
+        assert!(names.contains(&file), "{file}");
+    }
+    for file in names {
+        assert!(!file.starts_with('/') && !file.contains(".."));
+        assert!(![".exe", ".sys", ".dll", ".zip", ".msi", ".cab"]
+            .iter()
+            .any(|ext| file.to_lowercase().ends_with(ext)));
+    }
+}

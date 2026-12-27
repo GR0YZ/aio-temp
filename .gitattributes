@@ -1,0 +1,5 @@
+third-party/** -text -whitespace linguist-vendored
+*.bin binary
+*.ico binary
+Rust-licenses.html -text -whitespace linguist-vendored
+THIRD-PARTY.txt -text -whitespace linguist-vendored

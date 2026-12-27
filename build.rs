@@ -3,7 +3,7 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
         return;
     }
-    for name in ["assets.rc", "app.manifest", "../app.ico"] {
+    for name in ["assets.rc", "app.manifest", "app.ico"] {
         println!("cargo:rerun-if-changed={name}");
     }
     let out = env::var("OUT_DIR").unwrap();
