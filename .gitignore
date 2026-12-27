@@ -24,3 +24,6 @@ installer/assets/
 /lite/*.zip
 /lite/installer/PawnIO_setup.exe
 /lite/tests/*.exe
+
+/rust/target/
+/rust/out/
