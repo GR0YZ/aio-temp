@@ -21,11 +21,12 @@ const RESET: u32 = WM_APP + 11;
 const DETAILS: u32 = WM_APP + 12;
 const INTERVAL: Duration = Duration::from_secs(5);
 unsafe fn make_icon(t: Option<u32>) -> HICON {
+    let size = GetSystemMetrics(SM_CXSMICON).clamp(16, 96) as usize;
     let mut info = BITMAPINFO::default();
     let h = &mut info.bmiHeader;
     h.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-    h.biWidth = 32;
-    h.biHeight = -32;
+    h.biWidth = size as i32;
+    h.biHeight = -h.biWidth;
     h.biPlanes = 1;
     h.biBitCount = 32;
     let mut bits = null_mut();
@@ -33,8 +34,9 @@ unsafe fn make_icon(t: Option<u32>) -> HICON {
     if bitmap.is_null() {
         return null_mut();
     }
-    std::ptr::copy_nonoverlapping(pixels(t).as_ptr(), bits.cast(), 1024);
-    let mask = CreateBitmap(32, 32, 1, 1, [0u8; 128].as_ptr().cast());
+    std::ptr::copy_nonoverlapping(pixels(t, size).as_ptr(), bits.cast(), size * size);
+    let opaque = vec![0u8; size.div_ceil(16) * 2 * size];
+    let mask = CreateBitmap(size as i32, size as i32, 1, 1, opaque.as_ptr().cast());
     let icon = CreateIconIndirect(&ICONINFO {
         fIcon: 1,
         hbmColor: bitmap,

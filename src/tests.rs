@@ -157,18 +157,29 @@ fn lovingcool_packet() {
 }
 #[test]
 fn tray_renders_each_reading() {
-    let images: std::collections::HashSet<_> = (1..=125)
-        .map(|t| pixels(Some(t)))
-        .chain([pixels(None)])
-        .collect();
-    assert_eq!(images.len(), 126);
+    for size in [16, 20, 24, 32, 48] {
+        let mut images = std::collections::HashSet::new();
+        for t in (1..=125).map(Some).chain([None]) {
+            let icon = pixels(t, size);
+            assert_eq!(icon.len(), size * size);
+            assert!(images.insert(icon.clone()));
+            assert!(icon.iter().any(|v| *v == 0xffffffff));
+            assert!(icon[0] >> 24 < 255);
+            for argb in icon {
+                for shift in [0, 8, 16] {
+                    assert!((argb >> shift) & 255 <= argb >> 24);
+                }
+            }
+        }
+    }
     for (t, c) in [
-        (None, 0xffbec5d0),
-        (Some(64), 0xff58efb9),
-        (Some(65), 0xffffc34f),
-        (Some(80), 0xffff6363),
+        (None, 0xff585c68),
+        (Some(51), 0xff2cac66),
+        (Some(64), 0xff2cac66),
+        (Some(65), 0xffe28e18),
+        (Some(80), 0xfff04e4e),
     ] {
-        assert!(pixels(t).contains(&c));
+        assert_eq!(pixels(t, 16)[8], c);
     }
 }
 #[cfg(windows)]
