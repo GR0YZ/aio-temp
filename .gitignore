@@ -1,26 +1,24 @@
-# build artifacts
-AIO-Temp.exe
-Newtonsoft.Json.dll
-
-# proprietary HWiNFO / LOVINGCOOL SDK files — never commit or redistribute
+/target/
+/out/
+/dist/
 /SDK/
-SystemInfos.exe
-SystemInfos.exe.config
-HWiNFO64.dll
-
-# installer build output
-installer/output/
-installer/assets/
-
-# logs
+*.dll
+*.exe
+*.exe.config
+*.sys
+*.msi
+*.cab
+*.zip
+*.7z
+*.rar
+*.pdb
 *.log
-
-# IDE
-.vs/
 *.user
-
-# AIO-Temp Lite — build output and downloaded driver
-/lite/*.exe
-/lite/*.zip
-/lite/installer/PawnIO_setup.exe
-/lite/tests/*.exe
+.vs/
+/sdk/
+*.msix
+*.nupkg
+*.tar
+*.tar.gz
+*.pfx
+*.key

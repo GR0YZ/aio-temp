@@ -1,3 +1,0 @@
-third-party/** -text -whitespace linguist-vendored
-*.bin binary
-*.ico binary
