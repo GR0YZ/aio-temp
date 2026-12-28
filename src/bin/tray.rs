@@ -1,5 +1,5 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
-use aio_temp_rust::{pixels, usb::Display, win::*};
+use aio_temp_rust::{pixels, startup, usb::Display, win::*};
 use std::{
     mem::size_of,
     ptr::{null, null_mut},
@@ -18,6 +18,7 @@ use windows_sys::{
 
 const EVENT: u32 = WM_APP + 10;
 const RESET: u32 = WM_APP + 11;
+const AUTO: u32 = WM_APP + 13;
 const DETAILS: u32 = WM_APP + 12;
 const INTERVAL: Duration = Duration::from_secs(5);
 unsafe fn make_icon(t: Option<u32>) -> HICON {
@@ -137,6 +138,17 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 WM_RBUTTONUP => {
                     let menu = CreatePopupMenu();
                     AppendMenuW(menu, MF_STRING, 1, w!("Температура и экран"));
+                    let flag = if startup::enabled().unwrap_or(false) {
+                        MF_CHECKED
+                    } else {
+                        MF_UNCHECKED
+                    };
+                    AppendMenuW(
+                        menu,
+                        MF_STRING | flag,
+                        3,
+                        w!("Запускать при входе в Windows"),
+                    );
                     AppendMenuW(menu, MF_SEPARATOR, 0, null());
                     AppendMenuW(menu, MF_STRING, 2, w!("Выход"));
                     let mut pt = POINT::default();
@@ -157,6 +169,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         match n {
                             1 => DETAILS,
                             2 => WM_CLOSE,
+                            3 => AUTO,
                             _ => WM_NULL,
                         },
                         0,
@@ -181,9 +194,25 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 fn run() -> Res<()> {
-    let _instance = Instance::acquire()?;
+    let startup = std::env::args_os().any(|a| a == "--startup");
+    let _instance = match Instance::acquire() {
+        Ok(lock) => lock,
+        Err(_) if startup => return Ok(()),
+        Err(e) => return Err(e),
+    };
     let (cpu, kind) = cpu()?;
-    let sensor = Sensor::open(kind)?;
+    // PawnIO can still be starting just after logon.
+    let mut retries = if startup { 6 } else { 0 };
+    let sensor = loop {
+        match Sensor::open(kind) {
+            Ok(sensor) => break sensor,
+            Err(_) if retries > 0 => {
+                retries -= 1;
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            Err(e) => return Err(e),
+        }
+    };
     if std::env::args_os().any(|a| a == "--check") {
         let (t, source) = sensor.read()?;
         let usb = Display::find()
@@ -231,6 +260,15 @@ fn run() -> Res<()> {
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
                 match msg.message {
+                    AUTO => {
+                        let result = startup::enabled().and_then(|on| startup::configure(!on));
+                        if let Err(e) = result {
+                            message(
+                                &format!("Не удалось изменить автозапуск.\n\n{e}"),
+                                MB_ICONWARNING,
+                            );
+                        }
+                    }
                     RESET => {
                         let _ = tx.send(Signal::Reset);
                     }

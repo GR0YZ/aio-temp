@@ -1,3 +1,4 @@
+windows and windows-core 0.52.0, windows-targets and windows_x86_64_* 0.52.6 (Microsoft COM bindings and import libraries)
 windows-sys 0.61.2 and windows-link 0.2.1 (Microsoft Windows API bindings)
     MIT License
 

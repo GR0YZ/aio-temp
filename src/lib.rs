@@ -1,4 +1,6 @@
 pub mod logic;
+#[cfg(windows)]
+pub mod startup;
 #[cfg(test)]
 mod tests;
 #[cfg(windows)]

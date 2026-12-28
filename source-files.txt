@@ -17,9 +17,11 @@ src/bin/tray.rs
 src/icon.rs
 src/lib.rs
 src/logic.rs
+src/startup.rs
 src/tests.rs
 src/usb.rs
 src/win.rs
+src/wizard.rs
 third-party/PawnIO.Modules/AMDFamily17.bin
 third-party/PawnIO.Modules/COPYING
 third-party/PawnIO.Modules/IntelMSR.bin
