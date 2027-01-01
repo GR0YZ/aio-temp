@@ -8,7 +8,9 @@ use aio_temp_rust::{
     win::*,
 };
 use std::{
+    ffi::OsString,
     fs, io,
+    os::windows::fs::MetadataExt,
     path::Path,
     ptr::{null, null_mut},
 };
@@ -17,6 +19,20 @@ use windows_sys::Win32::{
 };
 use wizard::{show, Page, MORE, OK};
 const DRIVER: &str = "PawnIO_setup.exe";
+const PROTECTION: &str = "Проверьте «Безопасность Windows» → «Журнал защиты». Если файл заблокирован, оставьте его в карантине. Не добавляйте исключения.";
+
+fn file_error(path: &Path, e: io::Error) -> String {
+    let detail = match e.raw_os_error().map(|n| n as u32) {
+        Some(ERROR_VIRUS_INFECTED | ERROR_VIRUS_DELETED) => {
+            format!("\nWindows сообщила об обнаружении угрозы. {PROTECTION}")
+        }
+        _ if e.kind() == io::ErrorKind::NotFound => {
+            format!("\nНе найден файл установки. {PROTECTION}")
+        }
+        _ => String::new(),
+    };
+    format!("{} — {e}{detail}", path.display())
+}
 
 const KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\AioTempRustPawnIO";
 const FILES: [(&str, &[u8]); 8] = [
@@ -128,11 +144,13 @@ fn erase(dir: &Path) -> Res<bool> {
 }
 fn stage(dir: &Path) -> Res<()> {
     for (name, bytes) in FILES {
-        fs::write(dir.join(name), bytes).map_err(|e| format!("{name} — {e}"))?;
+        let path = dir.join(name);
+        fs::write(&path, bytes).map_err(|e| file_error(&path, e))?;
     }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    fs::copy(me, dir.join(SETUP)).map_err(|e| e.to_string())?;
-    Ok(())
+    let setup = dir.join(SETUP);
+    fs::copy(me, &setup).map_err(|e| file_error(&setup, e))?;
+    verify_install(dir)
 }
 fn prepare(dir: &Path) -> Res<String> {
     let (model, kind) = cpu()?;
@@ -144,7 +162,7 @@ fn prepare(dir: &Path) -> Res<String> {
             let status = std::process::Command::new(dir.join(DRIVER))
                 .current_dir(dir)
                 .status()
-                .map_err(|e| format!("Запуск PawnIO — {e}"))?;
+                .map_err(|e| file_error(&dir.join(DRIVER), e))?;
             if !status.success() && missing() {
                 return Err(format!("Мастер PawnIO завершился с кодом {status}. Если требуется перезагрузка, выполните её и снова запустите установку."));
             }
@@ -172,24 +190,57 @@ fn prepare(dir: &Path) -> Res<String> {
 }
 fn safe_folder(dir: &Path) -> Res<()> {
     let md = fs::symlink_metadata(dir).map_err(|e| e.to_string())?;
-    use std::os::windows::fs::MetadataExt;
-    if md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+    if !md.is_dir() || md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err("Недопустимый каталог установки.".into());
     }
     Ok(())
+}
+fn regular_file(path: &Path) -> Res<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta)
+            if meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 =>
+        {
+            Ok(true)
+        }
+        Ok(_) => Err(format!("Ожидался обычный файл — {}", path.display())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(file_error(path, e)),
+    }
+}
+fn read_payload(path: &Path) -> Res<Vec<u8>> {
+    if !regular_file(path)? {
+        return Err(file_error(
+            path,
+            io::Error::from_raw_os_error(ERROR_FILE_NOT_FOUND as i32),
+        ));
+    }
+    fs::read(path).map_err(|e| file_error(path, e))
 }
 fn check(dir: &Path) -> Res<()> {
     safe_folder(dir)?;
     for (name, bytes) in FILES.iter().take(2) {
         let path = dir.join(name);
-        if fs::read(&path).map_err(|e| e.to_string())? != *bytes {
-            return Err(format!("Файл {name} отличается от встроенной сборки. Удалите прежнюю сборку через «Установленные приложения» и запустите этот мастер снова."));
+        if read_payload(&path)? != *bytes {
+            return Err(format!(
+                "Файл {name} отличается от встроенной сборки. {PROTECTION}"
+            ));
         }
     }
     Ok(())
 }
+// A successful write is not evidence that the file is still present.
+fn verify_install(dir: &Path) -> Res<()> {
+    check(dir)?;
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    if read_payload(&dir.join(SETUP))? != read_payload(&me)? {
+        return Err(format!(
+            "Копия {SETUP} не совпадает с мастером. {PROTECTION}"
+        ));
+    }
+    Ok(())
+}
 
-fn registered(name: &str) -> Res<String> {
+fn registration(name: &str) -> Res<Option<String>> {
     let mut data = [0u16; 512];
     let mut len = std::mem::size_of_val(&data) as u32;
     let rc = unsafe {
@@ -203,12 +254,15 @@ fn registered(name: &str) -> Res<String> {
             &mut len,
         )
     };
+    if rc == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
     if rc != 0 {
         return Err(format!("Запись установки {name} недоступна ({rc})."));
     }
-    Ok(String::from_utf16_lossy(
+    Ok(Some(String::from_utf16_lossy(
         &data[..data.iter().position(|v| *v == 0).unwrap_or(data.len())],
-    ))
+    )))
 }
 fn update_version() -> Res<()> {
     let version = wide(env!("CARGO_PKG_VERSION"));
@@ -231,7 +285,7 @@ fn known_files(dir: &Path) -> Res<()> {
     safe_folder(dir)?;
     for file in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = file.map_err(|e| e.to_string())?;
-        if !entry.file_type().map_err(|e| e.to_string())?.is_file()
+        if !regular_file(&entry.path())?
             || !FILES
                 .iter()
                 .map(|f| f.0)
@@ -247,8 +301,8 @@ fn known_files(dir: &Path) -> Res<()> {
     Ok(())
 }
 fn previous(dir: &Path) -> Res<()> {
-    if registered("DisplayVersion")? != "1.0.1"
-        || Path::new(&registered("InstallLocation")?) != dir
+    if registration("DisplayVersion")?.as_deref() != Some("1.0.1")
+        || registration("InstallLocation")?.as_deref().map(Path::new) != Some(dir)
         || !dir.join(APP).is_file()
         || !dir.join(SETUP).is_file()
     {
@@ -285,9 +339,12 @@ fn deploy(dir: &Path, upgrade: bool, on: bool) -> Res<(String, Vec<String>)> {
     let target = if upgrade { temp.as_path() } else { dir };
     let details = prepare(target)?;
     let result = if upgrade {
-        swap(dir, &temp, &backup, update_version)
+        swap(dir, &temp, &backup, || {
+            verify_install(dir)?;
+            update_version()
+        })
     } else {
-        register(dir)
+        verify_install(dir).and_then(|_| register(dir))
     };
     if let Err(e) = result {
         if target.exists() {
@@ -304,35 +361,98 @@ fn deploy(dir: &Path, upgrade: bool, on: bool) -> Res<(String, Vec<String>)> {
     if let Err(e) = startup::shortcuts(true) {
         warnings.push(format!("Ярлыки — {e}"))
     }
+    verify_install(dir)?;
     if let Err(e) = startup::configure(on) {
         warnings.push(format!("Автозапуск не подтверждён.\n{e}"))
     }
     Ok((details, warnings))
 }
+fn missing_programs(dir: &Path) -> Res<Vec<&'static str>> {
+    safe_folder(dir)?;
+    let mut missing = Vec::new();
+    for name in [APP, SETUP, DRIVER] {
+        if !regular_file(&dir.join(name))? {
+            missing.push(name);
+        }
+    }
+    Ok(missing)
+}
+
+// Only offer cleanup, never recreate an executable after it disappeared.
+// A failed first install may not yet have written the uninstall key.
+fn validate_remnants(dir: &Path, location: Option<&Path>) -> Res<()> {
+    known_files(dir)?;
+    if let Some(path) = location {
+        if path != dir {
+            return Err("Путь в реестре не совпадает с папкой AIO-Temp.".into());
+        }
+    } else {
+        // The installer writes both license files before copying itself.
+        // Reject unrelated folders, even if they have the expected name.
+        for marker in ["COPYING-PawnIO-Modules.txt", "Rust-licenses.html"] {
+            let data = read_payload(&dir.join(marker))?;
+            if !FILES
+                .iter()
+                .any(|&(name, bytes)| name == marker && data == bytes)
+            {
+                return Err("Не удалось подтвердить принадлежность файлов AIO-Temp.".into());
+            }
+        }
+    }
+    Ok(())
+}
 fn remove_app(dir: &Path) -> Res<()> {
-    check(dir)?;
-    if message(
-        "Удалить AIO-Temp, ярлыки и задачу автозапуска? Драйвер PawnIO сохранится.",
-        MB_YESNO | MB_DEFBUTTON2,
-    ) != IDYES
-    {
+    let _guard = Instance::acquire()?;
+    let missing = missing_programs(dir)?;
+    let location = registration("InstallLocation")?;
+    let location = location.as_deref().map(Path::new);
+    let prompt = if missing.is_empty() {
+        if location != Some(dir) {
+            return Err(
+                "Папка приложения не совпадает с записью установки. Файлы не изменены.".into(),
+            );
+        }
+        check(dir)?;
+        "Удалить AIO-Temp, ярлыки и задачу автозапуска? Драйвер PawnIO сохранится.".to_owned()
+    } else {
+        let warning = format!(
+            "Неполная установка. Отсутствуют файлы — {}.\n{PROTECTION}",
+            missing.join(", ")
+        );
+        validate_remnants(dir, location)
+            .map_err(|e| format!("{warning}\n\n{e}\nФайлы не изменены."))?;
+        let extra = if location.is_some() {
+            " Ярлыки и задача автозапуска также будут удалены."
+        } else {
+            ""
+        };
+        format!("{warning}\n\nУдалить остатки AIO-Temp из папки {}?{extra}\nДрайвер PawnIO сохранится. Мастер завершит работу без переустановки.",dir.display())
+    };
+    if message(&prompt, MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES {
         return Ok(());
     }
-    let _guard = Instance::acquire()?;
     known_files(dir)?;
+    if !missing.is_empty() && missing_programs(dir)? != missing {
+        return Err("Содержимое папки изменилось. Удаление отменено.".into());
+    }
     // The setup shortcut may use this folder as its working directory.
     if let Some(parent) = dir.parent() {
         std::env::set_current_dir(parent).map_err(|e| e.to_string())?;
     }
-    if let Err(e) = startup::remove() {
-        let prompt = format!("Не удалось проверить удаление задачи автозапуска.\n{e}\n\nПродолжить удаление приложения?");
-        if message(&prompt, MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES {
-            return Ok(());
+    let registered = location == Some(dir);
+    if registered {
+        if let Err(e) = startup::remove() {
+            let prompt = format!("Не удалось проверить удаление задачи автозапуска.\n{e}\n\nПродолжить удаление приложения?");
+            if message(&prompt, MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES {
+                return Ok(());
+            }
         }
+        startup::shortcuts(false)?;
     }
-    startup::shortcuts(false)?;
     let later = erase(dir)?;
-    unregister()?;
+    if registered {
+        unregister()?;
+    }
     message(
         if later {
             "AIO-Temp удалена. Файл мастера будет удалён при перезагрузке."
@@ -348,19 +468,33 @@ fn launch(dir: &Path) -> Res<()> {
     std::process::Command::new(dir.join(APP))
         .current_dir(dir)
         .spawn()
-        .map_err(|e| format!("Запуск — {e}"))?;
+        .map_err(|e| file_error(&dir.join(APP), e))?;
     Ok(())
 }
+fn removal_requested(args: &[OsString]) -> Res<bool> {
+    match args {
+        [] => Ok(false),
+        [arg] if arg == "--remove" => Ok(true),
+        _ => Err(
+            "Неизвестный параметр. Тихая установка (/S) не поддерживается. Установка не начата."
+                .into(),
+        ),
+    }
+}
 fn run() -> Res<()> {
+    let remove = removal_requested(&std::env::args_os().skip(1).collect::<Vec<_>>())?;
     let dir = destination()?;
-    if std::env::args_os().any(|a| a == "--remove") {
+    let exists = dir.try_exists().map_err(|e| e.to_string())?;
+    if remove || (exists && !missing_programs(&dir)?.is_empty()) {
         return remove_app(&dir);
     }
-    let exists = dir.try_exists().map_err(|e| e.to_string())?;
-    let installed = exists && check(&dir).is_ok();
-    let upgrade = exists && !installed;
+    // A read error (including a security block) does not identify a previous version.
+    let upgrade = exists && registration("DisplayVersion")?.as_deref() == Some("1.0.1");
+    let installed = exists && !upgrade;
     if upgrade {
         previous(&dir)?
+    } else if installed {
+        check(&dir)?;
     }
     let mut auto = if installed {
         match startup::enabled() {
@@ -447,6 +581,7 @@ fn run() -> Res<()> {
                 }
             }
             OK | wizard::CANCEL if installed => {
+                check(&dir)?;
                 if let Err(e) = startup::configure(auto) {
                     message(
                         &format!("Не удалось сохранить автозапуск.\n\n{e}"),
@@ -462,13 +597,7 @@ fn run() -> Res<()> {
                 return Ok(());
             }
             OK => {
-                let (details, warnings) = match wizard::busy(|| deploy(&dir, upgrade, auto)) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        message(&e, MB_ICONERROR);
-                        continue;
-                    }
-                };
+                let (details, warnings) = wizard::busy(|| deploy(&dir, upgrade, auto))?;
                 if !warnings.is_empty() {
                     message(&warnings.join("\n\n"), MB_ICONWARNING);
                 }
@@ -508,6 +637,78 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn no_implicit_silent_install_or_mixed_modes() {
+        assert!(!removal_requested(&[]).unwrap());
+        assert!(removal_requested(&["--remove".into()]).unwrap());
+        assert!(removal_requested(&["/S".into()]).is_err());
+        assert!(removal_requested(&["--remove".into(), "/S".into()]).is_err());
+    }
+
+    #[test]
+    fn threat_errors_differ_from_access_denied() {
+        for code in [ERROR_VIRUS_DELETED, ERROR_VIRUS_INFECTED] {
+            let msg = file_error(Path::new(APP), io::Error::from_raw_os_error(code as i32));
+            assert!(msg.contains(APP) && msg.contains("Журнал защиты") && msg.contains("угрозы"));
+        }
+        let denied = file_error(Path::new(APP), io::Error::from_raw_os_error(5));
+        assert!(!denied.contains("угрозы"));
+    }
+
+    #[test]
+    fn no_launch_or_automatic_repair_after_disappearance() {
+        let dir = std::env::temp_dir().join(format!("aio-partial-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        stage(&dir).unwrap();
+        assert!(missing_programs(&dir).unwrap().is_empty());
+        fs::remove_file(dir.join(APP)).unwrap();
+        assert!(verify_install(&dir).unwrap_err().contains("Журнал защиты"));
+        assert_eq!(missing_programs(&dir).unwrap(), [APP]);
+        fs::remove_file(dir.join(SETUP)).unwrap();
+        assert_eq!(missing_programs(&dir).unwrap(), [APP, SETUP]);
+        validate_remnants(&dir, None).unwrap();
+        validate_remnants(&dir, Some(&dir)).unwrap();
+        assert!(validate_remnants(&dir, Some(&dir.join("other"))).is_err());
+        assert!(!dir.join(APP).exists() && !dir.join(SETUP).exists());
+        let user_file = dir.join("notes.txt");
+        fs::write(&user_file, b"personal").unwrap();
+        assert!(validate_remnants(&dir, Some(&dir)).is_err());
+        assert_eq!(fs::read(&user_file).unwrap(), b"personal");
+        fs::remove_file(user_file).unwrap();
+        fs::write(dir.join("Rust-licenses.html"), b"unrelated").unwrap();
+        assert!(validate_remnants(&dir, None).is_err());
+        erase(&dir).unwrap();
+    }
+
+    #[test]
+    fn changed_installer_copy_cannot_pass_verification() {
+        let dir = std::env::temp_dir().join(format!("aio-check-copy-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        stage(&dir).unwrap();
+        fs::write(dir.join(SETUP), b"changed").unwrap();
+        assert!(verify_install(&dir).unwrap_err().contains(SETUP));
+        erase(&dir).unwrap();
+    }
+    #[test]
+    fn missing_executable_during_commit_rolls_back() {
+        let base = std::env::temp_dir().join(format!("aio-lost-{}", std::process::id()));
+        let dir = base.join("installed");
+        let next = base.join("stage");
+        let backup = base.join("backup");
+        fs::create_dir(&base).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&next).unwrap();
+        fs::write(dir.join(APP), b"previous").unwrap();
+        stage(&next).unwrap();
+        fs::remove_file(next.join(APP)).unwrap();
+        let err = swap(&dir, &next, &backup, || verify_install(&dir)).unwrap_err();
+        assert!(err.contains("Журнал защиты"));
+        assert_eq!(fs::read(dir.join(APP)).unwrap(), b"previous");
+        assert!(!next.join(APP).exists() && !backup.exists());
+        erase(&dir).unwrap();
+        erase(&next).unwrap();
+        fs::remove_dir(base).unwrap();
+    }
     #[test]
     fn package_round_trip_without_service() {
         let dir = std::env::temp_dir().join(format!("aio-rust-{}-проверка", std::process::id()));
