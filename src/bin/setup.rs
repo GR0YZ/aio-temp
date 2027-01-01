@@ -1,7 +1,7 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 #[path = "../wizard.rs"]
 mod wizard;
-const TITLE: &str = "AIO-Temp 1.0.2";
+const TITLE: &str = "AIO-Temp 1.0.3";
 use aio_temp_rust::{
     startup::{self, destination, APP, SETUP},
     usb::Display,
@@ -300,8 +300,12 @@ fn known_files(dir: &Path) -> Res<()> {
     }
     Ok(())
 }
+fn can_upgrade(version: Option<&str>) -> bool {
+    matches!(version, Some("1.0.1" | "1.0.2"))
+}
+
 fn previous(dir: &Path) -> Res<()> {
-    if registration("DisplayVersion")?.as_deref() != Some("1.0.1")
+    if !can_upgrade(registration("DisplayVersion")?.as_deref())
         || registration("InstallLocation")?.as_deref().map(Path::new) != Some(dir)
         || !dir.join(APP).is_file()
         || !dir.join(SETUP).is_file()
@@ -489,14 +493,20 @@ fn run() -> Res<()> {
         return remove_app(&dir);
     }
     // A read error (including a security block) does not identify a previous version.
-    let upgrade = exists && registration("DisplayVersion")?.as_deref() == Some("1.0.1");
+    let version = if exists {
+        registration("DisplayVersion")?
+    } else {
+        None
+    };
+    let upgrade = can_upgrade(version.as_deref());
     let installed = exists && !upgrade;
     if upgrade {
         previous(&dir)?
     } else if installed {
         check(&dir)?;
     }
-    let mut auto = if installed {
+    // Only 1.0.2 and later have a user-selectable logon task.
+    let mut auto = if installed || version.as_deref() == Some("1.0.2") {
         match startup::enabled() {
             Ok(value) => value,
             Err(e) => {
@@ -523,7 +533,7 @@ fn run() -> Res<()> {
             summary: if installed {
                 "Измените автозапуск или откройте приложение в трее."
             } else if upgrade {
-                "Закройте AIO-Temp через меню значка в трее. Мастер проверит датчик перед заменой версии 1.0.1."
+                "Закройте AIO-Temp через меню значка в трее. Мастер проверит датчик перед заменой файлов."
             } else {
                 "Следите за температурой процессора в трее Windows и на USB-экране системы охлаждения."
             },
@@ -637,6 +647,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_known_older_installations_are_upgraded() {
+        assert!(can_upgrade(Some("1.0.1")));
+        assert!(can_upgrade(Some("1.0.2")));
+        for version in [
+            None,
+            Some("1.0.0"),
+            Some(env!("CARGO_PKG_VERSION")),
+            Some("1.0.4"),
+            Some("unknown"),
+        ] {
+            assert!(!can_upgrade(version));
+        }
+    }
+
     #[test]
     fn no_implicit_silent_install_or_mixed_modes() {
         assert!(!removal_requested(&[]).unwrap());

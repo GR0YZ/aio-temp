@@ -26,7 +26,7 @@ pub fn message(text: &str, style: u32) -> i32 {
         MessageBoxW(
             null_mut(),
             wide(text).as_ptr(),
-            w!("AIO-Temp 1.0.2"),
+            w!("AIO-Temp 1.0.3"),
             style | MB_SETFOREGROUND,
         )
     }

@@ -56,8 +56,8 @@ try {
     }
     & cargo test --locked --target $target --target-dir target --lib --bin AIO-Temp --bin AIO-Temp-Rust-Setup
     if ($LASTEXITCODE) {throw 'Tests failed. Close AIO-Temp before running tests.'}
-    $setup = 'AIO-Temp-1.0.2-Setup.exe'
-    $full = 'AIO-Temp-1.0.2-Full.zip'
+    $setup = 'AIO-Temp-1.0.3-Setup.exe'
+    $full = 'AIO-Temp-1.0.3-Full.zip'
     New-Item -ItemType Directory -Force -Path dist | Out-Null
     Copy-Item out\AIO-Temp-Rust-Setup.exe "dist\$setup" -Force
     $fullPath = Join-Path $root "dist\$full"
