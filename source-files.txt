@@ -11,6 +11,7 @@ app.manifest
 assets.rc
 build.ps1
 build.rs
+docs/antivirus.md
 source-files.txt
 src/bin/setup.rs
 src/bin/tray.rs
